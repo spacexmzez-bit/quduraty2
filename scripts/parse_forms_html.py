@@ -63,7 +63,10 @@ def option_text(node):
 def answer_texts(card, choices, points):
     answers = []
     for choice in choices:
+        label = choice.find_parent("label")
         marker = [choice, *choice.select("[aria-label], [data-correct]")]
+        if label:
+            marker.extend(label.select("[aria-label], [data-correct]"))
         if any(node.get("data-correct") == "true" or RIGHT.fullmatch(node.get("aria-label", ""))
                for node in marker):
             answers.append(option_text(choice))
@@ -116,7 +119,9 @@ def parse_form(html, pack, url, records, seen, review, stats):
                or "Qr7Oae" in parent.get("class", []) or parent.has_attr("data-question"))
                for parent in node.parents if parent.name):
             continue
-        heading = node.select_one('[role=heading], .M7eMe, .HoXoMd, [data-question-text]')
+        heading = node.select_one('.M7eMe') or node.select_one('[role=heading], .HoXoMd, [data-question-text]')
+        if node.get("role") == "heading":
+            heading = node.select_one(".M7eMe") or node
         title = node.get("data-section") or node.get("data-passage") or title_text(heading or node)
         if node.has_attr("data-section"):
             begin(title)
@@ -130,17 +135,26 @@ def parse_form(html, pack, url, records, seen, review, stats):
             title = params[1].strip()
         description = (
             params[2].strip() if params and isinstance(params[2], str) else
-            visible_text(node.select_one("[data-description], .gubaDc, .z12JJ .gubaDc"))
+            visible_text(node.select_one("[data-description], .spb5Rd, .gubaDc"))
         )
-        choices = node.select(CHOICE)
+        choices = []
+        for choice in node.select(CHOICE):
+            if choice.find_parent(class_="D42QGf"):
+                continue
+            if choice.name != "div" or not choice.has_attr("data-option"):
+                choices.append(choice)
         options = [option_text(choice) for choice in choices]
         if params and kind in (2, 4) and len(params) > 4 and params[4]:
             raw_options = params[4][0][1]
             if raw_options and all(isinstance(item[0], str) for item in raw_options):
                 options = [item[0] for item in raw_options]
-        points = [normalized(visible_text(item)) for item in node.select("[data-points], .Jz7V1")]
+        points = [normalized(visible_text(item)) for item in node.select("[data-points], .Jz7V1, .RGoode")]
 
         if not options:
+            if node.select_one('[role=textbox]'):
+                if title and not SETUP.search(title):
+                    passage = title
+                continue
             if kind in (0, 1) or (title and (SETUP.search(title) or re.match(r"ملاحظة", title))):
                 continue
             if title and (PASSAGE.search(title) or (topic and READING.search(topic) and kind == 6)):
@@ -165,7 +179,7 @@ def parse_form(html, pack, url, records, seen, review, stats):
         if not title or len(options) != 4 or not all(value.strip() for value in options):
             flag("invalid_question_or_options", order_num=ordinal, question_text=title, options=options)
             continue
-        has_image = bool(node.select_one("img:not([aria-hidden=true]), [role=img]:not(svg)"))
+        has_image = bool(node.select_one("img:not([aria-hidden=true])"))
         if has_image:
             stats["image warnings"] += 1
             flag("image", order_num=ordinal, question_text=title)

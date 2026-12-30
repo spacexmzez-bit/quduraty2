@@ -86,10 +86,19 @@ def collect(browser, url, name):
                 break
             page.get_by_role("button", name=NEXT).click()
             if history.count():
-                page.wait_for_function(
-                    """previous => document.querySelector('[name=pageHistory]')?.value !== previous""",
-                    arg=signature,
-                )
+                try:
+                    page.wait_for_function(
+                        """previous => {
+                            const field = document.querySelector('[name=pageHistory]');
+                            return field && field.value !== previous;
+                        }""",
+                        arg=signature, timeout=30_000,
+                    )
+                except Error as error:
+                    alerts = page.get_by_role("alert").all_inner_texts()
+                    details = "; ".join(text.strip() for text in alerts if text.strip())
+                    raise ValueError("Form did not advance after Next" +
+                                     (f": {details}" if details else "")) from error
         else:
             raise ValueError("Too many form pages")
 
