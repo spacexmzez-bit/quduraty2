@@ -70,6 +70,8 @@ def collect(browser, url, name):
         page.goto(url, wait_until="domcontentloaded", timeout=30_000)
         if urlsplit(page.url).hostname != "docs.google.com":
             raise ValueError("Google Forms redirect did not reach docs.google.com")
+        # Forms can render its shell before the interactive controls finish initializing.
+        page.wait_for_load_state("load", timeout=30_000)
         seen = set()
         for _ in range(250):
             form = page.locator("form").first
@@ -84,21 +86,33 @@ def collect(browser, url, name):
             if submit.count():
                 submit.click()
                 break
-            page.get_by_role("button", name=NEXT).click()
-            if history.count():
+            for attempt in range(3):
+                page.get_by_role("button", name=NEXT).click()
+                if not history.count():
+                    break
                 try:
                     page.wait_for_function(
                         """previous => {
                             const field = document.querySelector('[name=pageHistory]');
                             return field && field.value !== previous;
                         }""",
-                        arg=signature, timeout=30_000,
+                        arg=signature, timeout=10_000,
                     )
+                    break
                 except Error as error:
-                    alerts = page.get_by_role("alert").all_inner_texts()
-                    details = "; ".join(text.strip() for text in alerts if text.strip())
-                    raise ValueError("Form did not advance after Next" +
-                                     (f": {details}" if details else "")) from error
+                    invalid = page.locator('[aria-invalid=true], [role=alert]:not(:empty)')
+                    details = []
+                    for field in invalid.all():
+                        if not field.is_visible():
+                            continue
+                        card = field.locator("xpath=ancestor::*[@role='listitem'][1]")
+                        heading = card.get_by_role("heading").first
+                        details.append(heading.inner_text() if heading.count() else field.inner_text())
+                    if attempt == 2:
+                        raise ValueError("Form did not advance after Next" +
+                                         (": " + "; ".join(details) if details else "")) from error
+                    fill_page(page, name)
+                    page.wait_for_timeout(1000)
         else:
             raise ValueError("Too many form pages")
 
