@@ -1,0 +1,8 @@
+.venv/
+.wrangler/
+__pycache__/
+raw/forms_html/
+raw/failed_urls.txt
+data/quant_images/
+data/quant_import.json
+data/*_needs_review.json

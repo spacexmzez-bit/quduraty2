@@ -1,3 +1,5 @@
+import { importQuestions } from './admin-import.js';
+
 // Quduraty shared-database Worker.
 // Aptitude and Tahsili use one D1 database, separate store namespaces, and independent revisions.
 const STORES = ['groups', 'sections', 'questions', 'wordGroups', 'words', 'files', 'drafts'];
@@ -128,6 +130,10 @@ export default {
       const system = tahsili ? 'tahsili' : 'aptitude';
       const db = bindings.DB;
       if (!db) return json({ error: "D1 database binding 'DB' is missing" }, 500);
+
+      if (!tahsili && path === '/api/admin/import' && request.method === 'POST') {
+        return await importQuestions(request, bindings, json);
+      }
 
       if (tahsili) await ensureTahsiliMetadata(db);
 

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - worker.js
+      - admin-import.js
       - wrangler.toml
       - .github/workflows/deploy.yml
   workflow_dispatch:
