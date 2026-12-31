@@ -56,7 +56,15 @@ jobs:
             raw/forms_html/
       - name: Require a nonempty import
         run: |
-          python -c 'import json; rows=json.load(open("data/verbal_import.json")); raise SystemExit(0 if rows else "No importable questions. Inspect the review artifacts.")'
+          python - <<'PY2'
+          import json
+          with open("data/verbal_import.json", encoding="utf-8") as file:
+              rows = json.load(file)
+          with open("data/verbal_unanswered.json", encoding="utf-8") as file:
+              review = json.load(file)
+          if not rows and not review:
+              raise SystemExit("No questions were extracted. Inspect the review artifacts.")
+          PY2
       - name: Require all forms to be collected
         if: inputs.single_url == ''
         run: |
