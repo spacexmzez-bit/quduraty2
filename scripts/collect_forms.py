@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from playwright.sync_api import Error, expect, sync_playwright
+from playwright.sync_api import Error, TimeoutError, expect, sync_playwright
 
 from import_common import ROOT, write_json
 
@@ -31,6 +31,22 @@ def sources(path, single, pack):
     return entries
 
 
+class IncompleteResponse(ValueError):
+    """Google Forms did not retain all of the selected answers."""
+
+
+def verify_score_responses(score_page):
+    # The score page shows submitted choices in its original radiogroups.
+    # Revealed answers use separate controls and cannot verify a submission.
+    groups = score_page.locator('.Qr7Oae [role=radiogroup]:has([role=radio])')
+    missing = groups.evaluate_all("""groups => groups.filter(group =>
+        !group.closest('.D42QGf') &&
+        !group.querySelector('[role=radio][aria-checked="true"]')
+    ).length""")
+    if missing:
+        raise IncompleteResponse(f"Score page has {missing} unanswered multiple-choice questions")
+
+
 def fill_page(page, name):
     # Google Forms uses one listitem per question, including checkbox groups.
     # Google uses nested listitems for checkbox options. Only visit question cards,
@@ -38,6 +54,7 @@ def fill_page(page, name):
     cards = page.locator(".Qr7Oae[role=listitem]").filter(visible=True)
     if not cards.count():
         cards = page.locator('[role=listitem]:not([role=listitem] [role=listitem])').filter(visible=True)
+    selections = []
     for card in cards.all():
         for field in card.locator("input[type=text], textarea").filter(visible=True).all():
             if field.is_editable() and (field.get_attribute("required") is not None
@@ -63,7 +80,19 @@ def fill_page(page, name):
             if selected.get_attribute("aria-checked") != "true":
                 selected.click()
             if selected.get_attribute("aria-checked") is not None:
-                expect(selected).to_have_attribute("aria-checked", "true", timeout=5000)
+                try:
+                    expect(selected).to_have_attribute("aria-checked", "true", timeout=5000)
+                except AssertionError as error:
+                    raise IncompleteResponse("Google Forms did not record a selected option") from error
+                selections.append(selected)
+    for choice in selections:
+        recorded = choice.evaluate("""choice => {
+            const input = choice.closest('[data-input]')
+                ?.querySelector('input[type=hidden][name^="entry."]');
+            return choice.getAttribute('aria-checked') === 'true' && (!input || input.value !== '');
+        }""")
+        if not recorded:
+            raise IncompleteResponse("Google Forms cleared a selected option before submission")
 
 
 def collect(browser, url, name):
@@ -87,6 +116,7 @@ def collect(browser, url, name):
             if signature in seen:
                 raise ValueError("Form did not advance after Next")
             seen.add(signature)
+            page.wait_for_load_state("load", timeout=30_000)
             fill_page(page, name)
             submit = page.get_by_role("button", name=SUBMIT)
             if submit.count():
@@ -135,11 +165,22 @@ def collect(browser, url, name):
             page.wait_for_timeout(100)
         score_page = opened[0] if opened else page
         score_page.wait_for_load_state("domcontentloaded")
+        verify_score_responses(score_page)
         markup = score_page.content()
         warning = None
         if not CORRECT.search(markup) and not re.search(r'aria-label="(?:Correct|إجابة صحيحة)"', markup, re.I):
             warning = "No recognizable revealed-answer markers; inspect saved HTML"
         return markup, warning
+
+
+def collect_with_retry(browser, url, name):
+    for attempt in range(2):
+        try:
+            return collect(browser, url, name)
+        except (TimeoutError, IncompleteResponse) as error:
+            if attempt:
+                raise
+            print(f"Retrying form after: {str(error).splitlines()[0]}", flush=True)
 
 
 def main():
@@ -162,7 +203,7 @@ def main():
                 slug = re.sub(r"[^\w-]+", "-", pack).strip("-")[:75] or "form"
                 row = {"url": url, "source_pack": pack}
                 try:
-                    markup, warning = collect(browser, url, args.name)
+                    markup, warning = collect_with_retry(browser, url, args.name)
                     name = f"{index:02d}_{slug}.html"
                     (output / name).write_text(markup, encoding="utf-8")
                     row["file"] = name
