@@ -54,6 +54,13 @@ jobs:
       - name: Require a nonempty import
         run: |
           python -c 'import json; rows=json.load(open("data/verbal_import.json")); raise SystemExit(0 if rows else "No importable questions. Inspect the review artifacts.")'
+      - name: Require all forms to be collected
+        if: inputs.single_url == ''
+        run: |
+          if [[ -s raw/failed_urls.txt ]]; then
+            echo "Some forms or answers need attention. Inspect the artifact before committing."
+            exit 1
+          fi
       - name: Commit verbal data
         if: inputs.single_url == ''
         run: |

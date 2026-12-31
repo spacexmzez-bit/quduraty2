@@ -102,16 +102,30 @@ def full_credit(value):
 def parse_form(html, pack, url, records, seen, review, stats):
     soup = BeautifulSoup(html, "html.parser")
     topic, passage, ordinal = "", None, 0
+    active_heading, chunk_index = "", 0
     sections, duplicates = [], 0
 
     def flag(issue, **fields):
         review.append({"url": url, "source_pack": pack, "topic": topic or None, "issue": issue, **fields})
 
     def begin(title):
-        nonlocal topic, passage
+        nonlocal topic, passage, active_heading, chunk_index
+        active_heading = title
         topic = title
+        chunk_index = 0
         passage = None
-        sections.append({"topic": title, "count": 0})
+
+    def next_question():
+        nonlocal topic, passage, chunk_index
+        if not active_heading:
+            begin("(unlabeled section)")
+            flag("missing_section_title")
+        if chunk_index == 0 or sections[-1]["count"] == EXPECTED:
+            chunk_index += 1
+            topic = f"{active_heading} {chunk_index}"
+            sections.append({"topic": topic, "count": 0})
+            # These numbered topics are inferred groups, not headings found in the form.
+        sections[-1]["count"] += 1
 
     # Ignore headings inside cards; the outermost wrapper owns that content.
     for node in soup.select(f'{WRAPPER}, [data-section], [data-passage], [role=heading][aria-level="2"], h2'):
@@ -167,22 +181,24 @@ def parse_form(html, pack, url, records, seen, review, stats):
                 if description and READING.search(title):
                     passage = description
             continue
-        if (len(options) < 4 and SETUP.search(" ".join([title, *options]))) or (
-            len(options) != 4 and any(ZERO.fullmatch(value) for value in points)
+        if (len(options) < 2 and SETUP.search(" ".join([title, *options]))) or (
+            any(ZERO.fullmatch(value) for value in points)
         ):
             continue
-        if not sections:
-            begin("(unlabeled section)")
-            flag("missing_section_title")
-        sections[-1]["count"] += 1
+        next_question()
         ordinal += 1
-        if not title or len(options) != 4 or not all(value.strip() for value in options):
+        if not title or not 2 <= len(options) <= 4 or not all(value.strip() for value in options):
             flag("invalid_question_or_options", order_num=ordinal, question_text=title, options=options)
             continue
         has_image = bool(node.select_one("img:not([aria-hidden=true])"))
         if has_image:
             stats["image warnings"] += 1
             flag("image", order_num=ordinal, question_text=title)
+        # Verbal packs place analogy, completion and contextual-error questions
+        # before the reading portion of each 13-question group.
+        within_section = sections[-1]["count"]
+        if within_section <= 8:
+            passage = None
         explicit_passage = node.select_one("[data-passage-text]")
         if explicit_passage:
             passage = explicit_passage.get("data-passage-text") or visible_text(explicit_passage)
@@ -200,8 +216,10 @@ def parse_form(html, pack, url, records, seen, review, stats):
         fingerprint = digest([normalized(title), sorted(normalized(option) for option in options)])
         if fingerprint in seen:
             duplicates += 1
+            flag("duplicate_question", order_num=ordinal, question_text=title,
+                 first_source=seen[fingerprint])
             continue
-        seen.add(fingerprint)
+        seen[fingerprint] = {"source_pack": pack, "order_num": ordinal}
         records.append({"id": f"verbal-{fingerprint}", "section": "verbal", "topic": topic,
                         "source_pack": pack, "order_num": ordinal, "passage_text": passage,
                         "question_text": title, "options": options, "correct_index": matches[0],
@@ -223,7 +241,7 @@ def main():
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
     args = parser.parse_args()
     folder = args.raw_dir / "forms_html"
-    records, seen, review, stats, section_lines = [], set(), [], Counter(), []
+    records, seen, review, stats, section_lines = [], {}, [], Counter(), []
     for row in load_json(folder / "manifest.json"):
         url, pack = row["url"], row["source_pack"]
         if row.get("error") or row.get("warning"):
@@ -251,6 +269,8 @@ def main():
     print(f"- Review entries: {len(review)}")
     print()
     print("### Questions per section")
+    print()
+    print("Numbered topics are inferred from consecutive groups of 13; short groups need review.")
     print()
     print("\n".join(section_lines) or "No sections found.")
 
