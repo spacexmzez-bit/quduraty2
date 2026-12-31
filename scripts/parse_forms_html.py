@@ -204,7 +204,7 @@ def parse_form(html, pack, url, records, seen, review, stats):
         pair = re.fullmatch(r"\s*([^:：\n؟?./]{1,45})\s*[:：]\s*([^:：\n؟?./]{1,45})\s*", title)
         analogy = bool(pair and len(pair[1].split()) <= 3 and len(pair[2].split()) <= 3)
         refers_to_reading = bool(re.search(
-            r"النص|الفقرة|القطعة|الكاتب|الضمير|المقال|ورد|المذكور|جملة|عبارة|العبارة",
+            r"النص|الفقرة|القطعة|الكاتب|الضمير|المقال|ورد|المذكور|جملة|عبارة|العبارة|علاقة|قبلها|بعدها",
             title,
         ))
         completion = (sections[-1]["count"] <= 8 and
