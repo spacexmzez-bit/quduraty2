@@ -51,6 +51,7 @@ jobs:
             data/verbal_import.json
             data/verbal_needs_review.json
             raw/failed_urls.txt
+            raw/forms_html/
       - name: Require a nonempty import
         run: |
           python -c 'import json; rows=json.load(open("data/verbal_import.json")); raise SystemExit(0 if rows else "No importable questions. Inspect the review artifacts.")'

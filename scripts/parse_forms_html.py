@@ -189,9 +189,6 @@ def parse_form(html, pack, url, records, seen, review, stats):
             any(ZERO.fullmatch(value) for value in points)
         ):
             continue
-        new_chunk = chunk_index > 0 and sections[-1]["count"] == EXPECTED
-        if new_chunk and not passage_fresh:
-            passage = None
         next_question()
         ordinal += 1
         if not title or not 2 <= len(options) <= 4 or not all(value.strip() for value in options):
@@ -201,12 +198,18 @@ def parse_form(html, pack, url, records, seen, review, stats):
         if has_image:
             stats["image warnings"] += 1
             flag("image", order_num=ordinal, question_text=title)
-        # Verbal packs place analogy, completion and contextual-error questions
-        # before the reading portion of each 13-question group.
-        within_section = sections[-1]["count"]
-        analogy = bool(re.fullmatch(r"[^:：\n]{1,55}[:：][^:：\n]{1,55}", title))
-        completion = bool(re.search(r"\.{3,}|…|_{3,}", title))
-        if not passage_fresh and within_section <= 8 and (analogy or completion or new_chunk):
+        # The forms often put reading passages at the start or end of a
+        # group. Stop carrying a passage only at an identifiable new
+        # analogy or fill-in-the-blank, not at an inferred 13-item boundary.
+        pair = re.fullmatch(r"\s*([^:：\n؟?./]{1,45})\s*[:：]\s*([^:：\n؟?./]{1,45})\s*", title)
+        analogy = bool(pair and len(pair[1].split()) <= 3 and len(pair[2].split()) <= 3)
+        refers_to_reading = bool(re.search(
+            r"النص|الفقرة|القطعة|الكاتب|الضمير|المقال|ورد|المذكور|جملة|عبارة|العبارة",
+            title,
+        ))
+        completion = (sections[-1]["count"] <= 8 and
+                      bool(re.search(r"\.{3,}|…|_{3,}", title)) and not refers_to_reading)
+        if not passage_fresh and ((analogy and not refers_to_reading) or completion):
             passage = None
         passage_fresh = False
         explicit_passage = node.select_one("[data-passage-text]")
