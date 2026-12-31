@@ -201,15 +201,21 @@ def parse_form(html, pack, url, records, seen, review, stats):
         # The forms often put reading passages at the start or end of a
         # group. Stop carrying a passage only at an identifiable new
         # analogy or fill-in-the-blank, not at an inferred 13-item boundary.
-        pair = re.fullmatch(r"\s*([^:：\n؟?./]{1,45})\s*[:：]\s*([^:：\n؟?./]{1,45})\s*", title)
+        # Parentheses often contain an alternate wording of the same analogy.
+        analogy_title = re.split(r"[(（]", title, maxsplit=1)[0].strip()
+        pair = re.fullmatch(r"\s*([^:：\n؟?./]{1,45})\s*[:：]\s*([^:：\n؟?./]{1,45})\s*", analogy_title)
         analogy = bool(pair and len(pair[1].split()) <= 3 and len(pair[2].split()) <= 3)
         refers_to_reading = bool(re.search(
-            r"النص|الفقرة|القطعة|الكاتب|الضمير|المقال|ورد|المذكور|جملة|عبارة|العبارة|علاقة|قبلها|بعدها",
+            r"النص|الفقرة|القطعة|الكاتب|الضمير|المقال|\bورد\b|المذكور|جملة|عبارة|العبارة|علاقة|قبلها|بعدها",
             title,
         ))
         completion = (sections[-1]["count"] <= 8 and
                       bool(re.search(r"\.{3,}|…|_{3,}", title)) and not refers_to_reading)
-        if not passage_fresh and ((analogy and not refers_to_reading) or completion):
+        analogy_refers_to_reading = bool(re.search(
+            r"النص|الفقرة|القطعة|الكاتب|الضمير|المقال|\bورد\b|المذكور|جملة|عبارة|العبارة|علاقة|قبلها|بعدها",
+            analogy_title,
+        ))
+        if (analogy and not analogy_refers_to_reading) or (not passage_fresh and completion):
             passage = None
         passage_fresh = False
         explicit_passage = node.select_one("[data-passage-text]")
