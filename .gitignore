@@ -6,3 +6,5 @@ raw/failed_urls.txt
 data/quant_images/
 data/quant_import.json
 data/*_needs_review.json
+data/verbal_unanswered.json
+data/verbal_unanswered.md

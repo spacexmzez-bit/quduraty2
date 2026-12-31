@@ -191,6 +191,10 @@ def parse_form(html, pack, url, records, seen, review, stats):
             continue
         next_question()
         ordinal += 1
+        groups = [group for group in node.select('[role=radiogroup]') if not group.find_parent(class_="D42QGf")]
+        if groups and any(not group.select_one('[role=radio][aria-checked="true"]') for group in groups):
+            flag("unanswered_question", order_num=ordinal, question_text=title,
+                 passage_text=passage, options=options)
         if not title or not 2 <= len(options) <= 4 or not all(value.strip() for value in options):
             flag("invalid_question_or_options", order_num=ordinal, question_text=title, options=options)
             continue
@@ -230,7 +234,7 @@ def parse_form(html, pack, url, records, seen, review, stats):
         if len(answers) != 1 or len(matches) != 1:
             stats["missing answers"] += 1
             flag("missing_or_ambiguous_answer", order_num=ordinal, question_text=title,
-                 options=options, revealed_answers=sorted(answers))
+                 passage_text=passage, options=options, revealed_answers=sorted(answers))
             continue
         fingerprint = digest([normalized(title), sorted(normalized(option) for option in options)])
         if fingerprint in seen:
@@ -270,16 +274,38 @@ def main():
         file = folder / Path(row["file"]).name
         previous = len(review)
         sections = parse_form(file.read_text(encoding="utf-8"), pack, url, records, seen, review, stats)
-        if any(item["issue"] in ("missing_or_ambiguous_answer", "no_sections_detected")
+        if any(item["issue"] == "no_sections_detected"
                for item in review[previous:]):
             with (args.raw_dir / "failed_urls.txt").open("a", encoding="utf-8") as failed:
-                failed.write(f"{url} | Score has missing or ambiguous answers, or no sections\n")
+                failed.write(f"{url} | No sections detected\n")
         stats["forms parsed"] += 1
         for index, section in enumerate(sections, 1):
             marker = "OK" if section["count"] == EXPECTED else "REVIEW"
             section_lines.append(f"- {pack} / {index}. {section['topic']} — {section['count']}/{EXPECTED} ({marker})")
     write_json(args.data_dir / "verbal_import.json", records)
     write_json(args.data_dir / "verbal_needs_review.json", review)
+    unanswered = [item for item in review if item["issue"] in (
+        "unanswered_question", "missing_or_ambiguous_answer"
+    )]
+    write_json(args.data_dir / "verbal_unanswered.json", unanswered)
+    # Coalesce overlapping flags for the same question in the readable report.
+    questions = {}
+    for item in unanswered:
+        key = (item["url"], item.get("order_num"))
+        if key not in questions or item["issue"] == "missing_or_ambiguous_answer":
+            questions[key] = item
+    lines = ["# Questions needing answers", "",
+             "These questions need review because the form response was unanswered or the correct answer could not be matched.", ""]
+    for item in questions.values():
+        lines.extend([f"## {item['source_pack']} — question {item.get('order_num', '?')}",
+                      "", f"Form: {item['url']}", "", item.get("question_text", ""), ""])
+        if item.get("passage_text"):
+            lines.extend(["Passage:", "", item["passage_text"], ""])
+        lines.extend(f"{index}. {option}" for index, option in enumerate(item.get("options", []), 1))
+        lines.append("")
+    if not questions:
+        lines.extend(["No unanswered or unresolved questions were found.", ""])
+    (args.data_dir / "verbal_unanswered.md").write_text("\n".join(lines), encoding="utf-8")
     print("## Verbal import")
     print()
     for label in ("forms parsed", "duplicates removed", "missing answers", "image warnings"):

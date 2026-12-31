@@ -50,6 +50,8 @@ jobs:
           path: |
             data/verbal_import.json
             data/verbal_needs_review.json
+            data/verbal_unanswered.json
+            data/verbal_unanswered.md
             raw/failed_urls.txt
             raw/forms_html/
       - name: Require a nonempty import
@@ -62,8 +64,20 @@ jobs:
             echo "Some forms or answers need attention. Inspect the artifact before committing."
             exit 1
           fi
+      - name: Check whether every answer is resolved
+        id: answers
+        run: |
+          python - <<'PY2'
+          import json, os
+          with open("data/verbal_unanswered.json", encoding="utf-8") as file:
+              unresolved = any(item["issue"] == "missing_or_ambiguous_answer" for item in json.load(file))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"resolved={str(not unresolved).lower()}\n")
+          if unresolved:
+              print("Some correct answers are unresolved. See verbal_unanswered.md in the artifact.")
+          PY2
       - name: Commit verbal data
-        if: inputs.single_url == ''
+        if: inputs.single_url == '' && steps.answers.outputs.resolved == 'true'
         run: |
           git add -- data/verbal_import.json
           if ! git diff --cached --quiet; then
@@ -73,7 +87,7 @@ jobs:
             git push
           fi
       - name: Import to Worker
-        if: inputs.push_to_worker
+        if: inputs.push_to_worker && steps.answers.outputs.resolved == 'true'
         env:
           QUDURATY_API_URL: ${{ secrets.QUDURATY_API_URL }}
           QUDURATY_ACCESS_CODE: ${{ secrets.QUDURATY_ACCESS_CODE }}
