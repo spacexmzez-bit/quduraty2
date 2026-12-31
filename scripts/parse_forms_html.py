@@ -102,6 +102,7 @@ def full_credit(value):
 def parse_form(html, pack, url, records, seen, review, stats):
     soup = BeautifulSoup(html, "html.parser")
     topic, passage, ordinal = "", None, 0
+    passage_fresh = False
     active_heading, chunk_index = "", 0
     sections, duplicates = [], 0
 
@@ -142,6 +143,7 @@ def parse_form(html, pack, url, records, seen, review, stats):
             continue
         if node.has_attr("data-passage"):
             passage = title
+            passage_fresh = True
             continue
         params = parameters(node)
         kind = params[3] if params and len(params) > 3 else None
@@ -168,6 +170,7 @@ def parse_form(html, pack, url, records, seen, review, stats):
             if node.select_one('[role=textbox]'):
                 if title and not SETUP.search(title):
                     passage = title
+                    passage_fresh = True
                 continue
             if kind in (0, 1) or (title and (SETUP.search(title) or re.match(r"ملاحظة", title))):
                 continue
@@ -175,6 +178,7 @@ def parse_form(html, pack, url, records, seen, review, stats):
                 passage = description if description and re.match(r"اقرأ", title) else "\n".join(
                     part for part in (title, description) if part
                 )
+                passage_fresh = True
             elif title and (kind in (6, 8) or node.name == "h2"
                             or node.get("aria-level") == "2" or heading):
                 begin(title)
@@ -185,6 +189,9 @@ def parse_form(html, pack, url, records, seen, review, stats):
             any(ZERO.fullmatch(value) for value in points)
         ):
             continue
+        new_chunk = chunk_index > 0 and sections[-1]["count"] == EXPECTED
+        if new_chunk and not passage_fresh:
+            passage = None
         next_question()
         ordinal += 1
         if not title or not 2 <= len(options) <= 4 or not all(value.strip() for value in options):
@@ -197,8 +204,11 @@ def parse_form(html, pack, url, records, seen, review, stats):
         # Verbal packs place analogy, completion and contextual-error questions
         # before the reading portion of each 13-question group.
         within_section = sections[-1]["count"]
-        if within_section <= 8:
+        analogy = bool(re.fullmatch(r"[^:：\n]{1,55}[:：][^:：\n]{1,55}", title))
+        completion = bool(re.search(r"\.{3,}|…|_{3,}", title))
+        if not passage_fresh and within_section <= 8 and (analogy or completion or new_chunk):
             passage = None
+        passage_fresh = False
         explicit_passage = node.select_one("[data-passage-text]")
         if explicit_passage:
             passage = explicit_passage.get("data-passage-text") or visible_text(explicit_passage)
