@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from playwright.sync_api import Error, sync_playwright
+from playwright.sync_api import Error, expect, sync_playwright
 
 from import_common import ROOT, write_json
 
@@ -33,7 +33,11 @@ def sources(path, single, pack):
 
 def fill_page(page, name):
     # Google Forms uses one listitem per question, including checkbox groups.
-    cards = page.get_by_role("listitem").filter(visible=True)
+    # Google uses nested listitems for checkbox options. Only visit question cards,
+    # otherwise the same option can be clicked again while its state is updating.
+    cards = page.locator(".Qr7Oae[role=listitem]").filter(visible=True)
+    if not cards.count():
+        cards = page.locator('[role=listitem]:not([role=listitem] [role=listitem])').filter(visible=True)
     for card in cards.all():
         for field in card.locator("input[type=text], textarea").filter(visible=True).all():
             if field.is_editable() and (field.get_attribute("required") is not None
@@ -58,6 +62,8 @@ def fill_page(page, name):
             selected = affirm[0] if len(affirm) == 1 else choices[0]
             if selected.get_attribute("aria-checked") != "true":
                 selected.click()
+            if selected.get_attribute("aria-checked") is not None:
+                expect(selected).to_have_attribute("aria-checked", "true", timeout=5000)
 
 
 def collect(browser, url, name):
