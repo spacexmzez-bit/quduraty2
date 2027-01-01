@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+from bisect import bisect_right
 from collections import Counter
 from pathlib import Path
 
@@ -99,34 +100,29 @@ def full_credit(value):
     )
 
 
-def parse_form(html, pack, url, records, seen, review, stats):
+def parse_form(html, pack, url, records, seen, review, stats, section_map):
     soup = BeautifulSoup(html, "html.parser")
     topic, passage, ordinal = "", None, 0
     passage_fresh = False
-    active_heading, chunk_index = "", 0
-    sections, duplicates = [], 0
+    starts = section_map.get(pack)
+    match = re.search(r"(\d+)-(\d+)$", pack)
+    if not starts or not match:
+        raise ValueError(f"No verified section map for {pack}")
+    first_section, last_section = map(int, match.groups())
+    if (len(starts) != last_section - first_section + 1 or starts[0] != 1
+            or starts != sorted(set(starts))):
+        raise ValueError(f"Invalid verified section map for {pack}")
+    section_num = first_section
+    sections = [{"topic": f"القسم {first_section + i}", "section_num": first_section + i,
+                 "count": 0} for i in range(len(starts))]
+    duplicates = 0
 
     def flag(issue, **fields):
         review.append({"url": url, "source_pack": pack, "topic": topic or None, "issue": issue, **fields})
 
     def begin(title):
-        nonlocal topic, passage, active_heading, chunk_index
-        active_heading = title
-        topic = title
-        chunk_index = 0
+        nonlocal passage
         passage = None
-
-    def next_question():
-        nonlocal topic, passage, chunk_index
-        if not active_heading:
-            begin("(unlabeled section)")
-            flag("missing_section_title")
-        if chunk_index == 0 or sections[-1]["count"] == EXPECTED:
-            chunk_index += 1
-            topic = f"{active_heading} {chunk_index}"
-            sections.append({"topic": topic, "count": 0})
-            # These numbered topics are inferred groups, not headings found in the form.
-        sections[-1]["count"] += 1
 
     # Ignore headings inside cards; the outermost wrapper owns that content.
     for node in soup.select(f'{WRAPPER}, [data-section], [data-passage], [role=heading][aria-level="2"], h2'):
@@ -189,12 +185,31 @@ def parse_form(html, pack, url, records, seen, review, stats):
             any(ZERO.fullmatch(value) for value in points)
         ):
             continue
-        next_question()
         ordinal += 1
+        section_index = bisect_right(starts, ordinal) - 1
+        if section_index < 0:
+            raise ValueError(f"Question outside verified map: {pack} #{ordinal}")
+        section_num = first_section + section_index
+        topic = f"القسم {section_num}"
+        sections[section_index]["count"] += 1
+        position = ordinal - starts[section_index] + 1
         groups = [group for group in node.select('[role=radiogroup]') if not group.find_parent(class_="D42QGf")]
         if groups and any(not group.select_one('[role=radio][aria-checked="true"]') for group in groups):
             flag("unanswered_question", order_num=ordinal, question_text=title,
                  passage_text=passage, options=options)
+        # Forms merged the last two choices of Q65 into the next heading.
+        if pack.endswith("141-149") and ordinal == 65:
+            if title != "يفهم من النص :" or len(options) != 2:
+                raise ValueError("Section 149 Q65 no longer matches the verified source")
+            options += ["الإكثار من الاكل", "الأكل في أي وقت ( الأكل عند الرغبة )"]
+        if pack.endswith("141-149") and ordinal == 66:
+            prefix = "الإكثار من الاكل الأكل في أي وقت ( الأكل عند الرغبة ) "
+            suffix = " الرياضة العنيفة جاري التأكد أي سؤال من القطعة لم يرد في القسم"
+            if not title.startswith(prefix) or len(options) != 3 or not options[2].endswith(suffix):
+                raise ValueError("Section 149 Q66 no longer matches the verified source")
+            title = title[len(prefix):]
+            options[2] = options[2][:-len(suffix)]
+            options.append("الرياضة العنيفة")
         if not title or not 2 <= len(options) <= 4 or not all(value.strip() for value in options):
             flag("invalid_question_or_options", order_num=ordinal, question_text=title, options=options)
             continue
@@ -230,6 +245,11 @@ def parse_form(html, pack, url, records, seen, review, stats):
         if PASSAGE.search(title) and description:
             passage, title = title, description
         answers = answer_texts(node, choices, points)
+        if pack.endswith("141-149") and ordinal == 66:
+            answers = {normalized(options[2])} if any(
+                value.endswith(normalized("الرياضة العنيفة جاري التأكد أي سؤال من القطعة لم يرد في القسم"))
+                and value.startswith(normalized(options[2])) for value in answers
+            ) else answers
         matches = [index for index, option in enumerate(options) if normalized(option) in answers]
         if len(answers) != 1 or len(matches) != 1:
             stats["missing answers"] += 1
@@ -237,17 +257,22 @@ def parse_form(html, pack, url, records, seen, review, stats):
                  passage_text=passage, options=options, revealed_answers=sorted(answers))
             continue
         fingerprint = digest([normalized(title), sorted(normalized(option) for option in options)])
-        if fingerprint in seen:
+        scoped = (section_num, fingerprint)
+        if scoped in seen:
             duplicates += 1
             flag("duplicate_question", order_num=ordinal, question_text=title,
-                 first_source=seen[fingerprint])
+                 first_source=seen[scoped])
             continue
-        seen[fingerprint] = {"source_pack": pack, "order_num": ordinal}
-        records.append({"id": f"verbal-{fingerprint}", "section": "verbal", "topic": topic,
-                        "source_pack": pack, "order_num": ordinal, "passage_text": passage,
+        seen[scoped] = {"source_pack": pack, "order_num": ordinal}
+        records.append({"id": f"verbal-{section_num}-{position}-{fingerprint}", "section": "verbal",
+                        "section_num": section_num, "topic": topic, "source_order_num": ordinal,
+                        "source_pack": pack, "order_num": position, "passage_text": passage,
                         "question_text": title, "options": options, "correct_index": matches[0],
+                        "variant": "blue" if pack.endswith("1-10") and ordinal in (53, 132, 133, 134) else None,
                         "has_image": has_image})
 
+    if ordinal < starts[-1]:
+        raise ValueError(f"Form {pack} ended before its final mapped section")
     for section in sections:
         if section["count"] != EXPECTED:
             review.append({"url": url, "source_pack": pack, "topic": section["topic"],
@@ -263,6 +288,7 @@ def main():
     parser.add_argument("--raw-dir", type=Path, default=ROOT / "raw")
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
     args = parser.parse_args()
+    section_map = load_json(ROOT / "raw/verbal_section_starts.json")
     folder = args.raw_dir / "forms_html"
     records, seen, review, stats, section_lines = [], {}, [], Counter(), []
     for row in load_json(folder / "manifest.json"):
@@ -273,7 +299,7 @@ def main():
             continue
         file = folder / Path(row["file"]).name
         previous = len(review)
-        sections = parse_form(file.read_text(encoding="utf-8"), pack, url, records, seen, review, stats)
+        sections = parse_form(file.read_text(encoding="utf-8"), pack, url, records, seen, review, stats, section_map)
         if any(item["issue"] == "no_sections_detected"
                for item in review[previous:]):
             with (args.raw_dir / "failed_urls.txt").open("a", encoding="utf-8") as failed:
@@ -315,7 +341,7 @@ def main():
     print()
     print("### Questions per section")
     print()
-    print("Numbered topics are inferred from consecutive groups of 13; short groups need review.")
+    print("Section boundaries use the verified section-start map; counts include invalid and duplicate source items.")
     print()
     print("\n".join(section_lines) or "No sections found.")
 

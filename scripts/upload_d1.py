@@ -10,17 +10,20 @@ from import_common import ROOT, load_json
 
 SQL = """
 INSERT INTO questions(id,section,topic,source_pack,order_num,passage_text,question_text,
-                      options_json,correct_index,explanation_note,video_url,video_timestamp)
+                      options_json,correct_index,explanation_note,video_url,video_timestamp,
+                      section_num,source_order_num,variant)
 SELECT json_extract(value,'$.id'), 'verbal', json_extract(value,'$.topic'),
        json_extract(value,'$.source_pack'), json_extract(value,'$.order_num'),
        json_extract(value,'$.passage_text'), json_extract(value,'$.question_text'),
        json_extract(value,'$.options'), json_extract(value,'$.correct_index'),
        json_extract(value,'$.explanation_note'), json_extract(value,'$.video_url'),
-       json_extract(value,'$.video_timestamp')
+       json_extract(value,'$.video_timestamp'), json_extract(value,'$.section_num'),
+       json_extract(value,'$.source_order_num'), json_extract(value,'$.variant')
 FROM json_each({payload}) WHERE 1
 ON CONFLICT(id) DO UPDATE SET
   section=CASE WHEN questions.section='verbal' THEN questions.section ELSE NULL END,
   topic=excluded.topic, source_pack=excluded.source_pack, order_num=excluded.order_num,
+  section_num=excluded.section_num, source_order_num=excluded.source_order_num, variant=excluded.variant,
   passage_text=excluded.passage_text, question_text=excluded.question_text,
   options_json=excluded.options_json, correct_index=excluded.correct_index,
   explanation_note=COALESCE(excluded.explanation_note,questions.explanation_note),
@@ -41,7 +44,10 @@ def main():
     ids = set()
     for row in records:
         options = row.get("options")
-        if (row.get("section") != "verbal" or not isinstance(row.get("id"), str)
+        if (row.get("section") != "verbal" or type(row.get("section_num")) is not int
+                or not 1 <= row["section_num"] <= 149
+                or type(row.get("source_order_num")) is not int or row["source_order_num"] < 1
+                or row.get("variant") not in (None, "blue") or not isinstance(row.get("id"), str)
                 or row["id"] in ids or not isinstance(options, list) or not 2 <= len(options) <= 4
                 or any(not isinstance(value, str) or not value.strip() for value in options)
                 or type(row.get("correct_index")) is not int or not 0 <= row["correct_index"] < len(options)

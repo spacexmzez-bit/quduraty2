@@ -43,7 +43,10 @@ function valid(row) {
       (row.solution_image_key == null || row.solution_image_key === `${key}_sol.png`) &&
       row.question_text == null && row.options == null && row.passage_text == null;
   }
-  return row.section === 'verbal' && text(row.question_text, 20000) &&
+  return row.section === 'verbal' &&
+    Number.isSafeInteger(row.section_num) && row.section_num >= 1 && row.section_num <= 149 &&
+    Number.isSafeInteger(row.source_order_num) && row.source_order_num >= 1 &&
+    (row.variant == null || row.variant === 'blue') && text(row.question_text, 20000) &&
     Array.isArray(row.options) && row.options.length >= 2 && row.options.length <= 4 &&
     row.correct_index < row.options.length &&
     row.options.every(option => text(option, 10000)) &&
@@ -54,11 +57,12 @@ const UPSERT = `
   INSERT INTO questions (
     id, section, topic, source_pack, order_num, passage_text, question_text,
     options_json, image_key, solution_image_key, correct_index, explanation_note,
-    video_url, video_timestamp
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    video_url, video_timestamp, section_num, source_order_num, variant
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET
     section=CASE WHEN questions.section=excluded.section THEN questions.section ELSE NULL END,
     topic=excluded.topic, source_pack=excluded.source_pack, order_num=excluded.order_num,
+    section_num=excluded.section_num, source_order_num=excluded.source_order_num, variant=excluded.variant,
     passage_text=excluded.passage_text, question_text=excluded.question_text,
     options_json=excluded.options_json, image_key=excluded.image_key,
     solution_image_key=excluded.solution_image_key, correct_index=excluded.correct_index,
@@ -120,7 +124,8 @@ export async function importQuestions(request, bindings, json) {
     row.id, row.section, row.topic, row.source_pack, row.order_num, row.passage_text ?? null,
     row.question_text ?? null, row.options ? JSON.stringify(row.options) : null,
     row.image_key ?? null, row.solution_image_key ?? null, row.correct_index,
-    row.explanation_note ?? null, row.video_url ?? null, row.video_timestamp ?? null
+    row.explanation_note ?? null, row.video_url ?? null, row.video_timestamp ?? null,
+    row.section_num ?? null, row.source_order_num ?? null, row.variant ?? null
   )));
   const imported = results.reduce((count, result) => count + (result.meta?.changes ?? 0), 0);
   if (imported !== rows.length) {
