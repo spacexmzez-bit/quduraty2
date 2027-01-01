@@ -228,7 +228,7 @@ def parse_form(html, pack, url, records, seen, review, stats, section_map):
             r"النص|الفقرة|القطعة|الكاتب|الضمير|المقال|\bورد\b|المذكور|جملة|عبارة|العبارة|علاقة|قبلها|بعدها",
             title,
         ))
-        completion = (sections[-1]["count"] <= 8 and
+        completion = (sections[section_index]["count"] <= 8 and
                       bool(re.search(r"\.{3,}|…|_{3,}", title)) and not refers_to_reading)
         analogy_refers_to_reading = bool(re.search(
             r"النص|الفقرة|القطعة|الكاتب|الضمير|المقال|\bورد\b|المذكور|جملة|عبارة|العبارة|علاقة|قبلها|بعدها",
