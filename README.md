@@ -140,3 +140,21 @@ The uploader sends only referenced PNGs to R2 using their exact object keys.
 It then posts JSON in batches using the Worker bearer secret. Retries upsert
 by stable question ID and preserve attempts, review state, and existing
 video or explanation fields when the import omits them. D1 stores the R2 keys.
+
+### Roll out the verified verbal sections
+
+In GitHub Actions, select **Roll out verified verbal sections** and choose
+**Run workflow** on the main branch. This workflow has no inputs. It requires
+the repository secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+`QUDURATY_API_URL`, and `QUDURATY_ACCESS_CODE`. The Worker must have a matching
+`ACCESS_CODE` secret. The Cloudflare token needs access to the selected D1
+database and permission to deploy the Worker.
+
+The workflow applies the D1 migration, deploys the Worker, and uploads a backup
+of the current verbal rows as an Actions artifact before replacement. The
+replacement and its guards run together in a D1 batch. It stops if the database
+has changed since the backup, unexpected schema is present, or existing user
+progress, word links, legacy records, explanations, or videos reference the old
+verbal rows. A stopped run needs review before retrying. Verification compares
+the resulting rows against the checked-in file and prints the counts in the
+Actions summary. Backup artifacts expire after 90 days.

@@ -4,7 +4,7 @@ const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const IMAGE_KEY = /^quant_images\/[A-Za-z0-9_-]{1,80}\/[1-9]\d*(?:_sol)?\.png$/;
 const encoder = new TextEncoder();
 
-async function authorized(request, secret) {
+export async function authorized(request, secret) {
   const header = request.headers.get('Authorization') || '';
   if (!header.startsWith('Bearer ') || header.length > 4096) return false;
   const [expected, actual] = await Promise.all(
@@ -25,7 +25,7 @@ function text(value, max) {
     !/^\s*data:/i.test(value);
 }
 
-function valid(row) {
+export function valid(row) {
   if (!row || typeof row.id !== 'string' || !ID.test(row.id) ||
       !text(row.topic, 500) || !text(row.source_pack, 500) ||
       !Number.isSafeInteger(row.order_num) || row.order_num < 1 ||
