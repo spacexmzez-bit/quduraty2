@@ -44,7 +44,8 @@ function valid(row) {
       row.question_text == null && row.options == null && row.passage_text == null;
   }
   return row.section === 'verbal' && text(row.question_text, 20000) &&
-    Array.isArray(row.options) && row.options.length === 4 &&
+    Array.isArray(row.options) && row.options.length >= 2 && row.options.length <= 4 &&
+    row.correct_index < row.options.length &&
     row.options.every(option => text(option, 10000)) &&
     row.image_key == null && row.solution_image_key == null;
 }
