@@ -88,6 +88,7 @@ def upload(args):
     imported = 0
     for body, expected in batches:
         request = Request(url + "/api/admin/import", data=body, headers={
+            "User-Agent": "quduraty-rollout/1.0",
             "Authorization": f"Bearer {secret}", "Content-Type": "application/json",
         }, method="POST")
         try:

@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,9 +85,14 @@ def replace(path):
     if len(payload) > 8 * 1024 * 1024:
         raise ValueError("Rollout payload exceeds the Worker limit")
     request = Request(url + "/api/admin/replace-verbal", data=payload, method="POST",
-                      headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-    with urlopen(request, timeout=120) as response:
-        result = json.load(response)
+                      headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json",
+                               "User-Agent": "quduraty-rollout/1.0"})
+    try:
+        with urlopen(request, timeout=120) as response:
+            result = json.load(response)
+    except HTTPError as error:
+        detail = error.read(500).decode("utf-8", "replace")
+        raise RuntimeError(f"Worker returned HTTP {error.code}: {detail}") from None
     if result.get("imported") != len(rows):
         raise RuntimeError("Worker did not confirm every row")
     print(f"Atomically replaced verbal records with {len(rows)} questions")
