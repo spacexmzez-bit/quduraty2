@@ -18,7 +18,7 @@ export async function replaceVerbal(request, env, json) {
       new Set(rows.map(row => row.section_num)).size !== 149 ||
       rows.some(row => row.section !== 'verbal' || !valid(row)) ||
       new Set(previous.map(row => row.id)).size !== previous.length ||
-      previous.some(row => row.section !== 'verbal' || typeof row.id !== 'string')) {
+      previous.some(row => row.section !== 'verbal' || typeof row.id !== 'string' || !row.id.startsWith('verbal-'))) {
     return json({error: 'Invalid rollout dataset or snapshot'}, 400);
   }
   const guard = `INSERT INTO questions(id,section,topic,source_pack,order_num,correct_index)
@@ -38,8 +38,10 @@ export async function replaceVerbal(request, env, json) {
       OR EXISTS(SELECT 1 FROM attempts a JOIN questions q ON q.id=a.question_id WHERE q.section='verbal')
       OR EXISTS(SELECT 1 FROM review_state r JOIN questions q ON q.id=r.question_id WHERE q.section='verbal')
       OR EXISTS(SELECT 1 FROM word_meanings w JOIN questions q ON q.id=w.source_question_id WHERE q.section='verbal')
-      OR EXISTS(SELECT 1 FROM records r,json_tree(r.data) j JOIN questions q
-        ON j.type='text' AND instr(j.value,q.id)>0 WHERE q.section='verbal')`;
+      -- D1 bills every row scanned (free tier: 5M a day). Only records that mention
+      -- the ID prefix are matched against the questions; expanding all JSON was ~2.5M reads.
+      OR EXISTS(SELECT 1 FROM (SELECT data FROM records WHERE instr(data,'verbal-')>0) r
+        CROSS JOIN questions q ON instr(r.data,q.id)>0 WHERE q.section='verbal')`;
   const statements = [env.DB.prepare(guard).bind(previous.length)];
   const comparisons = COLUMNS.map(col => `NOT (q.${col} IS json_extract(j.value,'$.${col}'))`).join(' OR ');
   const compare = `INSERT INTO questions(id,section,topic,source_pack,order_num,correct_index)
