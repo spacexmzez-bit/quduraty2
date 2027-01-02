@@ -1,5 +1,6 @@
 import { importQuestions } from './admin-import.js';
 import { replaceVerbal } from './admin-rollout.js';
+import { study } from './study.js';
 
 // Quduraty shared-database Worker.
 // Aptitude and Tahsili use one D1 database, separate store namespaces, and independent revisions.
@@ -138,6 +139,10 @@ export default {
 
       if (!tahsili && path === '/api/admin/import' && request.method === 'POST') {
         return await importQuestions(request, bindings, json);
+      }
+
+      if (!tahsili && path.startsWith('/api/study/')) {
+        return await study(request, bindings, json, url, headers);
       }
 
       if (tahsili) await ensureTahsiliMetadata(db);

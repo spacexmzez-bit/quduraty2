@@ -2,7 +2,9 @@
 
 ## Files
 
-- `index.html`: existing Aptitude app with a navigation sidebar. Replace your current file with it.
+- `index.html`, `app.js`, `app.css`: Aptitude study app (single-section exams, installable as a PWA via `manifest.webmanifest` and `sw.js`).
+- `study.js`: Worker routes under `/api/study/`, all protected by the `ACCESS_CODE` bearer.
+- `legacy.html`: the previous Aptitude app (own questions, photos, word groups), linked from Settings.
 - `tahsili.html`: separate Tahsili app with subject filter, groups, lessons, types, question cards, quizzes, stars, review and manual sync.
 - `tahsili-template.json`: Tahsili import template. Upload it beside both HTML pages.
 - `worker.js`: updated Worker based on the provided Worker code; the existing Aptitude routes remain at `/state`, `/batch`, etc. Tahsili uses `/tahsili/state`, `/tahsili/batch`, etc.
